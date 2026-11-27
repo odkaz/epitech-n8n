@@ -1,0 +1,126 @@
+{
+  "name": "GET courses",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "courses",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9835c3a4-7351-4241-8cb9-07b03951f7d8",
+      "name": "Webhook",
+      "webhookId": "493c2992-3396-4dee-ac20-64a2942951a2"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2VxNonEPm5qRIomM",
+          "mode": "list",
+          "cachedResultName": "courses",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/2VxNonEPm5qRIomM"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "40b88eb0-3c0f-4875-be2f-b6003c3a3e51",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $('Webhook').first().json.query || {};\n\nconst page = Math.max(1, parseInt(query.page, 10) || 1);\nconst limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 20));\n\nlet rows = items.map(item => item.json);\n\n// 1. キーワード検索 (?q=... / title_it と title_en の部分一致)\nif (query.q) {\n  const keyword = String(query.q).toLowerCase();\n  rows = rows.filter(r =>\n    (r.title_it && String(r.title_it).toLowerCase().includes(keyword)) ||\n    (r.title_en && String(r.title_en).toLowerCase().includes(keyword))\n  );\n}\n\n// 2. カテゴリコード絞り込み (?master_code=...)\nif (query.master_code) {\n  const code = String(query.master_code).toLowerCase();\n  rows = rows.filter(r => r.master_code && String(r.master_code).toLowerCase() === code);\n}\n\n// 3. eラーニング対応フィルタ (?has_elearning=true / false)\nif (query.has_elearning !== undefined && query.has_elearning !== '') {\n  const flag = String(query.has_elearning).toLowerCase() === 'true';\n  rows = rows.filter(r => Boolean(r.has_elearning) === flag);\n}\n\n// 4. 更新講習フィルタ (?is_renewal=true / false)\nif (query.is_renewal !== undefined && query.is_renewal !== '') {\n  const flag = String(query.is_renewal).toLowerCase() === 'true';\n  rows = rows.filter(r => Boolean(r.is_renewal) === flag);\n}\n\n// 5. 特定企業のコース絞り込み (?inapp_id=...)\nif (query.inapp_id) {\n  const targetId = String(query.inapp_id);\n  rows = rows.filter(r => r.inapp_id !== undefined && String(r.inapp_id) === targetId);\n}\n\nconst total = rows.length;\nconst totalPages = Math.ceil(total / limit);\nconst startIndex = (page - 1) * limit;\nconst paginatedData = rows.slice(startIndex, startIndex + limit);\n\nreturn [\n  {\n    json: {\n      data: paginatedData,\n      pagination: {\n        page,\n        limit,\n        total,\n        total_pages: totalPages,\n        has_next: page < totalPages,\n        has_prev: page > 1\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b4c737f6-977e-44ad-9558-4c3967e4b0e4",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "5e7d80f8-1a50-441b-8831-b0cb5f6bfdb4",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f6ff030f-8c6c-4424-96fd-7c9bebba6b94",
+  "meta": {
+    "instanceId": "beb2543e7fd875f4d52696b4988782821e9a334e181d176d53833d0ba5157d7f"
+  },
+  "nodeGroups": [],
+  "id": "qAq1SMQf38aQoG3W",
+  "tags": [
+    {
+      "updatedAt": "2026-11-26T16:02:05.639Z",
+      "createdAt": "2026-11-26T16:02:05.639Z",
+      "id": "ocOyikeiL8IH3SYV",
+      "name": "SICURA"
+    }
+  ]
+}

@@ -1,0 +1,419 @@
+{
+  "name": "extract_company_details",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ea42ef36-0e56-4315-b28d-4219267498e0",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "const GENERIC_DOMAINS = new Set([\n  'gmail.com', 'yahoo.it', 'yahoo.com', 'hotmail.it', 'hotmail.com',\n  'outlook.it', 'outlook.com', 'live.it', 'live.com', 'icloud.com',\n  'libero.it', 'virgilio.it', 'tin.it', 'alice.it', 'tim.it', 'tiscali.it',\n  'fastwebnet.it', 'vodafone.it', 'windtre.it', 'email.it', 'inwind.it',\n  'pec.it', 'legalmail.it', 'arubapec.it', 'registerpec.it', 'postecert.it'\n]);\n\nreturn items.map(item => {\n  const email = (item.json.email || '').trim().toLowerCase();\n  let extractedDomain = null;\n  let guessedUrl = null;\n\n  if (email.includes('@')) {\n    const domain = email.split('@')[1];\n    // 汎用ドメイン・PEC・サブドメイン付きPEC(.pec.it等)を除外\n    const isGeneric = GENERIC_DOMAINS.has(domain) || domain.includes('pec.');\n    if (!isGeneric && domain.includes('.')) {\n      extractedDomain = domain;\n      guessedUrl = `https://www.${domain}`;\n    }\n  }\n\n  return {\n    json: {\n      ...item.json,\n      extracted_domain: extractedDomain,\n      guessed_website: guessedUrl\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        0
+      ],
+      "id": "16b6b50f-31a8-4533-9e3c-0a52dd24eb5d",
+      "name": "clean url"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.detail_url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        640,
+        16
+      ],
+      "id": "beefbd9e-5e11-4b54-876c-0873c7a0815c",
+      "name": "Fetch company detail page",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentItems = $input.all();\nconst results = [];\n\nconst decodeHtml = (str) => {\n  if (!str) return null;\n  return str\n    .replace(/&#038;|&amp;/g, '&')\n    .replace(/&#8211;/g, '–')\n    .replace(/&#8217;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&#039;/g, \"'\")\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/\\s+/g, ' ')\n    .trim();\n};\n\nconst decodeCfEmail = (encoded) => {\n  if (!encoded) return null;\n  let email = \"\";\n  const r = parseInt(encoded.substr(0, 2), 16);\n  for (let n = 2; n < encoded.length; n += 2) {\n    const i = parseInt(encoded.substr(n, 2), 16) ^ r;\n    email += String.fromCharCode(i);\n  }\n  return email;\n};\n\nfor (let i = 0; i < currentItems.length; i++) {\n  const html = currentItems[i].json.data || '';\n\n  // 1. WordPressの固有投稿ID (postid-70001 など)\n  const postIdMatch = html.match(/postid-(\\d+)/i);\n  const inappId = postIdMatch ? postIdMatch[1] : null;\n\n  // 2. 機関名 (<h1 itemprop=\"headline\">)\n  const nameMatch = html.match(/<h1[^>]*itemprop=\"headline\"[^>]*>([\\s\\S]*?)<\\/h1>/i);\n  const name = nameMatch ? decodeHtml(nameMatch[1]) : null;\n\n  // 3. 住所・電話・メール (<h1>の直後の<div>内)\n  const infoBlockMatch = html.match(/<h1[^>]*itemprop=\"headline\"[^>]*>[\\s\\S]*?<\\/h1>\\s*<div>([\\s\\S]*?)<\\/div>/i);\n  let address = null, phone = null, email = null;\n\n  if (infoBlockMatch) {\n    const lines = infoBlockMatch[1].split(/<br\\s*\\/?>/i);\n    address = lines[0] ? decodeHtml(lines[0].replace(/<[^>]+>/g, '').replace(/'\\s*$/, '')) : null;\n    phone = lines[1] ? decodeHtml(lines[1].replace(/<[^>]+>/g, '')) : null;\n    if (lines[2]) {\n      const cfMatch = lines[2].match(/data-cfemail=\"([a-f0-9]+)\"/i);\n      email = cfMatch ? decodeCfEmail(cfMatch[1]) : decodeHtml(lines[2].replace(/<[^>]+>/g, ''));\n    }\n  }\n\n  const capMatch = address ? address.match(/\\b(\\d{5})\\b/) : null;\n  const provMatch = address ? address.match(/\\(([A-Z]{2})\\)/) : null;\n\n  // 4. 認定州 (ACCREDITATO IN REGIONE/PA: ABRUZZO)\n  const regMatch = html.match(/ACCREDITATO IN REGIONE\\/PA:\\s*([^<]+)/i);\n  const region = regMatch ? decodeHtml(regMatch[1]) : null;\n\n  // 5. 緯度・経度 (google.maps.LatLng(42.6584244, 13.6994357))\n  const latLngMatch = html.match(/LatLng\\(\\s*([0-9.-]+)\\s*,\\s*([0-9.-]+)\\s*\\)/i);\n  const lat = latLngMatch ? parseFloat(latLngMatch[1]) : null;\n  const lng = latLngMatch ? parseFloat(latLngMatch[2]) : null;\n\n  // 6. 認定カテゴリー配列 (TIPOLOGIE DI ACCREDITAMENTO の直後の <ul>)\n  const accreditations = [];\n  const ulMatch = html.match(/TIPOLOGIE DI ACCREDITAMENTO<\\/small>:\\s*<\\/h3>\\s*<ul>([\\s\\S]*?)<\\/ul>/i);\n  if (ulMatch) {\n    const liRegex = /<li[^>]*>([\\s\\S]*?)<\\/li>/gi;\n    let liMatch;\n    while ((liMatch = liRegex.exec(ulMatch[1])) !== null) {\n      const text = decodeHtml(liMatch[1].replace(/<[^>]+>/g, ''));\n      if (text && !accreditations.includes(text)) {\n        accreditations.push(text);\n      }\n    }\n  }\n\n  const isCorporateEligible = accreditations.some(a =>\n    a.toLowerCase().includes('continua') || a.toLowerCase().includes('macrotipologia unica')\n  );\n  const prevRow = $('Loop Over Items').all()[i]?.json || {};\n  results.push({\n    json: {\n      detail_url: prevRow.detail_url || null,\n      inapp_id: inappId,\n      region,\n      name,\n      address,\n      postal_code: capMatch ? capMatch[1] : null,\n      province: provMatch ? provMatch[1] : null,\n      phone,\n      email,\n      lat,\n      lng,\n      accreditations,\n      is_corporate_eligible: isCorporateEligible\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        0
+      ],
+      "id": "448e8abf-bb48-4a66-8894-7c7895225511",
+      "name": "Extract company detail page"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "isEmpty"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        192,
+        0
+      ],
+      "id": "a42655c1-d2b1-4acd-8f6c-84ca48677b19",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "detail_url",
+              "keyValue": "={{ $json.detail_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "is_corporate_eligible": "={{ $json.is_corporate_eligible }}",
+            "lat": 0,
+            "lng": 0,
+            "inapp_id": "={{ $json.inapp_id }}",
+            "accreditations": "={{ $json.accreditations.join(', ') }}",
+            "extracted_domain": "={{ $json.extracted_domain }}",
+            "guessed_website": "={{ $json.guessed_website }}",
+            "status": "done"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "accreditations",
+              "displayName": "accreditations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_corporate_eligible",
+              "displayName": "is_corporate_eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "extracted_domain",
+              "displayName": "extracted_domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "guessed_website",
+              "displayName": "guessed_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1424,
+        0
+      ],
+      "id": "9a11b8b1-8e5a-455d-846e-2af587ac0a55",
+      "name": "Update row(s)"
+    },
+    {
+      "parameters": {
+        "batchSize": 50,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        352,
+        0
+      ],
+      "id": "bed63af2-3241-4889-b95f-74b664c9225f",
+      "name": "Loop Over Items"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "clean url": {
+      "main": [
+        [
+          {
+            "node": "Update row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch company detail page": {
+      "main": [
+        [
+          {
+            "node": "Extract company detail page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract company detail page": {
+      "main": [
+        [
+          {
+            "node": "clean url",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Fetch company detail page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row(s)": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "607df88f-6c07-453f-94e7-7f114d74ff37",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "beb2543e7fd875f4d52696b4988782821e9a334e181d176d53833d0ba5157d7f"
+  },
+  "nodeGroups": [],
+  "id": "pn7winyWui6cWQ6Y",
+  "tags": [
+    {
+      "updatedAt": "2026-11-26T16:02:05.639Z",
+      "createdAt": "2026-11-26T16:02:05.639Z",
+      "id": "ocOyikeiL8IH3SYV",
+      "name": "SICURA"
+    }
+  ]
+}

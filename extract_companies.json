@@ -1,0 +1,295 @@
+{
+  "name": "extract_companies",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d98b89a4-1c45-4927-bfe7-d7ca60b8303f",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { id: \"48\", name: \"Abruzzo\" },\n  { id: \"54\", name: \"Basilicata\" },\n  { id: \"23\", name: \"Calabria\" },\n  { id: \"21\", name: \"Campania\" },\n  { id: \"37\", name: \"Emilia-Romagna\" },\n  { id: \"33\", name: \"Friuli-Venezia Giulia\" },\n  { id: \"46\", name: \"Lazio\" },\n  { id: \"35\", name: \"Liguria\" },\n  { id: \"29\", name: \"Lombardia\" },\n  { id: \"42\", name: \"Marche\" },\n  { id: \"50\", name: \"Molise\" },\n  { id: \"27\", name: \"Piemonte\" },\n  { id: \"52\", name: \"Puglia\" },\n  { id: \"58\", name: \"Sardegna\" },\n  { id: \"56\", name: \"Sicilia\" },\n  { id: \"40\", name: \"Toscana\" },\n  { id: \"44\", name: \"Umbria\" },\n  { id: \"25\", name: \"Valle D'Aosta\" },\n  { id: \"31\", name: \"Veneto\" },\n  { id: \"60\", name: \"Provincia Autonoma Bolzano\" },\n  { id: \"62\", name: \"Provincia Autonoma Trento\" }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "4b381492-9ec0-48c9-bd84-b1193e2cbafe",
+      "name": "Region Codes"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.inapp.gov.it/accreditamento/ricerca-ente/?searchtype=3&searchOption=1&keyword=&regioni={{ $json.id }}&tipologia=null",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        416,
+        0
+      ],
+      "id": "60b4632b-96de-4b81-b78e-f516d4966f11",
+      "name": "Fetch each reagion"
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\n// HTMLエンティティを通常の文字に戻す関数\nconst decodeHtml = (str) => {\n  if (!str) return null;\n  return str\n    .replace(/&#038;|&amp;/g, '&')\n    .replace(/&#8211;/g, '–')\n    .replace(/&#8217;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&#039;/g, \"'\")\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/\\s+/g, ' ')\n    .trim();\n};\n\n// Cloudflareのメール難読化(data-cfemail)をデコードする予備関数\nconst decodeCfEmail = (encoded) => {\n  if (!encoded) return null;\n  let email = \"\";\n  const r = parseInt(encoded.substr(0, 2), 16);\n  for (let n = 2; n < encoded.length; n += 2) {\n    const i = parseInt(encoded.substr(n, 2), 16) ^ r;\n    email += String.fromCharCode(i);\n  }\n  return email;\n};\n\n// 全22地域IDマスター\nconst regionMap = {\n  \"48\": \"Abruzzo\", \"54\": \"Basilicata\", \"23\": \"Calabria\", \"21\": \"Campania\",\n  \"37\": \"Emilia-Romagna\", \"33\": \"Friuli-Venezia Giulia\", \"46\": \"Lazio\",\n  \"35\": \"Liguria\", \"29\": \"Lombardia\", \"42\": \"Marche\", \"50\": \"Molise\",\n  \"27\": \"Piemonte\", \"52\": \"Puglia\", \"58\": \"Sardegna\", \"56\": \"Sicilia\",\n  \"40\": \"Toscana\", \"44\": \"Umbria\", \"25\": \"Valle D'Aosta\", \"31\": \"Veneto\",\n  \"60\": \"Provincia Autonoma Bolzano\", \"62\": \"Provincia Autonoma Trento\"\n};\n\nfor (const item of $input.all()) {\n  const html = item.json.data || '';\n\n  // HTML内のスクリプトから現在の州IDを取得\n  const regValMatch = html.match(/select\\[name=regioni\\]'\\)\\.val\\((\\d+)\\)/);\n  const regionId = regValMatch ? regValMatch[1] : (item.json.id || null);\n  const regionName = regionId && regionMap[regionId] ? regionMap[regionId] : (item.json.name || null);\n\n  // 1. Googleマップのスクリプトから詳細URLごとの「緯度・経度」と「生のメールアドレス」を抽出\n  const extraMap = {};\n  const markerBlockRegex = /new google\\.maps\\.Marker\\(\\{\\s*position:\\s*\\{\\s*lat:\\s*([0-9.-]+)\\s*,\\s*lng:\\s*([0-9.-]+)\\s*\\}[\\s\\S]*?InfoWindow\\(\\{\\s*content:\\s*\"([\\s\\S]*?)\"\\s*\\}\\)/g;\n  let mMatch;\n  while ((mMatch = markerBlockRegex.exec(html)) !== null) {\n    const lat = parseFloat(mMatch[1]);\n    const lng = parseFloat(mMatch[2]);\n    const content = mMatch[3].replace(/\\\\'/g, \"'\").replace(/\\\\\\//g, \"/\");\n\n    const urlMatch = content.match(/href='([^']+)'/i);\n    if (urlMatch) {\n      const detailUrl = urlMatch[1].trim();\n      const parts = content.replace(/<h4[\\s\\S]*?<\\/h4>/i, '').replace(/<a[\\s\\S]*?<\\/a>/i, '').split(/<br\\s*\\/?>/i);\n      const rawEmail = parts[2] ? decodeHtml(parts[2]) : null;\n      extraMap[detailUrl] = { lat, lng, rawEmail };\n    }\n  }\n\n  // 2. 各機関カード (<div class='accreditamento-results-item'>) を抽出\n  const cardRegex = /<div class=['\"]accreditamento-results-item['\"]>([\\s\\S]*?)<\\/div>/g;\n  let cMatch;\n  while ((cMatch = cardRegex.exec(html)) !== null) {\n    const block = cMatch[1];\n\n    const nameMatch = block.match(/<h4[^>]*>([\\s\\S]*?)<\\/h4>/i);\n    const name = nameMatch ? decodeHtml(nameMatch[1]) : null;\n\n    const urlMatch = block.match(/<a[^>]*href=['\"]([^'\"]+)['\"][^>]*>Scheda completa/i);\n    const detailUrl = urlMatch ? urlMatch[1].trim() : null;\n\n    // 住所・電話・メール行の分解\n    const bodyPart = block\n      .replace(/<h4[^>]*>[\\s\\S]*?<\\/h4>/i, '')\n      .replace(/<a[^>]*>Scheda completa[\\s\\S]*?<\\/a>/i, '');\n\n    const lines = bodyPart.split(/<br\\s*\\/?>/i);\n    const address = lines[0] ? decodeHtml(lines[0].replace(/<[^>]+>/g, '')) : null;\n    const phone = lines[1] ? decodeHtml(lines[1].replace(/<[^>]+>/g, '')) : null;\n\n    // メールアドレスはマップ側の生データ優先、なければcfemailをデコード\n    let email = detailUrl && extraMap[detailUrl]?.rawEmail ? extraMap[detailUrl].rawEmail : null;\n    if (!email && lines[2]) {\n      const cfMatch = lines[2].match(/data-cfemail=\"([a-f0-9]+)\"/i);\n      if (cfMatch) {\n        email = decodeCfEmail(cfMatch[1]);\n      } else {\n        email = decodeHtml(lines[2].replace(/<[^>]+>/g, ''));\n      }\n    }\n\n    const capMatch = address ? address.match(/\\b(\\d{5})\\b/) : null;\n    const provMatch = address ? address.match(/\\(([A-Z]{2})\\)/) : null;\n    const geo = detailUrl && extraMap[detailUrl] ? extraMap[detailUrl] : { lat: null, lng: null };\n\n    results.push({\n      json: {\n        region_id: regionId,\n        region: regionName,\n        name,\n        address,\n        postal_code: capMatch ? capMatch[1] : null,\n        province: provMatch ? provMatch[1] : null,\n        phone,\n        email,\n        lat: geo.lat,\n        lng: geo.lng,\n        detail_url: detailUrl\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "7ad71784-b1ed-44da-896d-2c11750c1e21",
+      "name": "Extract company cards"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "detail_url",
+              "keyValue": "={{ $json.detail_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lat": "={{ $json.lat }}",
+            "lng": "={{ $json.lng }}",
+            "detail_url": "={{ $json.detail_url }}",
+            "region_id": "={{ $json.region_id }}",
+            "region": "={{ $json.region }}",
+            "name": "={{ $json.name }}",
+            "address": "={{ $json.address }}",
+            "postal_code": "={{ $json.postal_code }}",
+            "province": "={{ $json.province }}",
+            "phone": "={{ $json.phone }}",
+            "email": "={{ $json.email }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        816,
+        0
+      ],
+      "id": "ebf9b172-173d-4d5c-93ac-c5063f654c45",
+      "name": "Upsert row(s)"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Region Codes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Region Codes": {
+      "main": [
+        [
+          {
+            "node": "Fetch each reagion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch each reagion": {
+      "main": [
+        [
+          {
+            "node": "Extract company cards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract company cards": {
+      "main": [
+        [
+          {
+            "node": "Upsert row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert row(s)": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "71e9f5e8-fc42-4652-a1af-774683e40bef",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "beb2543e7fd875f4d52696b4988782821e9a334e181d176d53833d0ba5157d7f"
+  },
+  "nodeGroups": [],
+  "id": "AvkZymXBddcYiuEs",
+  "tags": [
+    {
+      "updatedAt": "2026-11-26T16:02:05.639Z",
+      "createdAt": "2026-11-26T16:02:05.639Z",
+      "id": "ocOyikeiL8IH3SYV",
+      "name": "SICURA"
+    }
+  ]
+}

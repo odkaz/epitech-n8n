@@ -1,0 +1,1597 @@
+{
+  "name": "Extract program",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        736
+      ],
+      "id": "0d05c967-5f51-4dac-a9e2-87e2ac315977",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "model": "=openai/gpt-4.1-mini:online",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        688,
+        576
+      ],
+      "id": "018813b1-d473-45da-9f11-34cb4461d03a",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "b6yjf2G8B0vQhSiE",
+          "name": "Workshop OpenRouter"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Find the official website and up to 5 real course/catalog URLs for this Italian accredited training provider:\n\n- INAPP ID: {{ $json.inapp_id }}\n- Organization Name: {{ $json.name }}\n- Region & Address: {{ $json.region }} / {{ $json.address }}\n- Email: {{ $json.email }}\n- Extracted Domain: {{ $json.extracted_domain || 'null' }}",
+        "options": {
+          "systemMessage": "You are a URL discovery specialist for Italian vocational training providers.\nUse ONLY the Web Search tool to find the provider's official website and exact URLs of their training programs or course catalog pages.\n\n# Search Strategy\n- If `Extracted Domain` is provided (not \"null\"):\n  - Run ONE Web Search query: `site:<Extracted Domain> corsi OR formazione OR sicurezza OR catalogo`\n  - Include `https://www.<Extracted Domain>` in `candidate_urls` alongside up to 4 real course/catalog URLs returned by the search.\n- If `Extracted Domain` is \"null\":\n  - Run ONE Web Search query: `<Organization Name> <Region> corsi formazione sicurezza`\n  - Identify the official website and up to 4 real course/catalog URLs from the search results.\n\n# Strict Rules\n- Execute AT MOST 1 to 2 Web Search queries total.\n- NEVER invent, guess, or modify URLs. Every URL in `candidate_urls` MUST appear verbatim in the Web Search results (or be `https://www.<Extracted Domain>` when `Extracted Domain` is provided).\n- If no official website or relevant course pages exist in the search results, immediately return `\"official_website\": null` and `\"candidate_urls\": []` without further searches.\n- Return at most 5 URLs in `candidate_urls`.\n- Output ONLY a raw valid JSON object without markdown code blocks (no ```json) or extra text:\n{\"inapp_id\": \"string\", \"official_website\": \"string or null\", \"candidate_urls\": []}",
+          "maxIterations": 8
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        352
+      ],
+      "id": "8fb62ef6-31cf-45cc-9fe1-aaf42e9f6b1b",
+      "name": "AI Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Query', ``, 'string') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-serpkite.serpKiteTool",
+      "typeVersion": 2,
+      "position": [
+        816,
+        576
+      ],
+      "id": "3e7cf46b-7d01-44a7-ae09-2e704df00542",
+      "name": "Search the web in SerpKite1",
+      "credentials": {
+        "serpKiteApi": {
+          "id": "1tASAjjZvSpY8Tdh",
+          "name": "SerpKite account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map((item, idx) => {\n  // 直前の 'Get row(s)' から元の行データ（detail_url, inapp_id, name）を引き継ぐ\n  const prev = $('Get row(s)').all()[idx]?.json || {};\n  let parsed = {};\n\n  if (typeof item.json.output === 'string') {\n    try {\n      const cleaned = item.json.output.replace(/```json|```/g, '').trim();\n      parsed = JSON.parse(cleaned);\n    } catch (e) {\n      parsed = { official_website: null, candidate_urls: [] };\n    }\n  } else if (item.json.output && typeof item.json.output === 'object') {\n    parsed = item.json.output;\n  } else {\n    parsed = item.json;\n  }\n\n  const rawUrls = Array.isArray(parsed.candidate_urls) ? parsed.candidate_urls : [];\n  const uniqueUrls = Array.from(\n    new Set(\n      rawUrls\n        .map(u => (typeof u === 'string' ? u.trim() : ''))\n        .filter(u => u.startsWith('http://') || u.startsWith('https://'))\n    )\n  ).slice(0, 5);\n\n  return {\n    json: {\n      detail_url: prev.detail_url || null,\n      inapp_id: prev.inapp_id || parsed.inapp_id || null,\n      organization_name: prev.name || null,\n      official_website: parsed.official_website || uniqueUrls[0] || null,\n      candidate_urls: uniqueUrls,\n      urls_csv: uniqueUrls.join(',')\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        256
+      ],
+      "id": "63a07d64-ad84-4bb1-af94-219bc3217ea5",
+      "name": "Remove Duplicate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "365f6ab0-2343-43af-9429-4ae71b92e882",
+              "leftValue": "={{ $json.candidate_urls }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1248,
+        256
+      ],
+      "id": "aeeb2632-b30e-4d42-aa13-06d1a3f52260",
+      "name": "Filter empty candidate"
+    },
+    {
+      "parameters": {
+        "resource": "web",
+        "operation": "extract",
+        "urls": "={{ $json.candidate_urls.join('\\n') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-serpkite.serpKite",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        160
+      ],
+      "id": "cf21b617-7d2a-48b3-882b-9da05fd092ca",
+      "name": "Extract pages",
+      "credentials": {
+        "serpKiteApi": {
+          "id": "1tASAjjZvSpY8Tdh",
+          "name": "SerpKite account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map((item, idx) => {\n  // 直前の IF ノード（Filter empty candidate）からメタ情報を引き継ぐ\n  const prev = $('Filter empty candidate').all()[idx]?.json || {};\n  const results = (item.json.results || []).filter(r => r.status_code === 200 && r.markdown);\n\n  const verifiedUrls = results.map(r => r.url);\n  const combinedMarkdown = results\n    .map(r => `=== SOURCE URL: ${r.url} ===\\n${r.markdown}`)\n    .join('\\n\\n')\n    .slice(0, 35000);\n\n  return {\n    json: {\n      inapp_id: prev.inapp_id || null,\n      organization_name: prev.organization_name || null,\n      official_website: verifiedUrls[0] || prev.official_website || null,\n      verified_urls: verifiedUrls,\n      combined_markdown: combinedMarkdown\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        64
+      ],
+      "id": "d77d4b5e-c507-4570-bdbd-f640d654c43f",
+      "name": "Filter 404 pages"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract all training programs from the verified webpage markdown below into the required JSON schema:\n\n- INAPP ID: {{ $json.inapp_id }}\n- Organization Name: {{ $json.organization_name }}\n- Official Website: {{ $json.official_website }}\n- Verified Page URLs: {{ $json.verified_urls.join(', ') }}\n\n# Extracted Webpage Content\n{{ $json.combined_markdown }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a data extraction specialist for Italian accredited vocational training providers. Read ONLY the provided webpage markdown content and extract every training program, qualification course, mandatory workplace safety course (D.Lgs. 81/08), and funded training program into a single valid JSON object.  # Extraction Rules - Extract every distinct training program mentioned in the provided text. If a course has multiple risk levels or durations (e.g., Rischio Basso 8h / Medio 12h / Alto 16h, or Primo Soccorso Gruppo A 16h / Gruppo B-C 12h), output each variant as a separate course object. - Assign the single best matching `master_code` from the allowed list below. NEVER use category headers (like \"LEGAL_MANDATORY\" or \"SEP\"). Use \"OTHER\" only if none fit. - `is_renewal`: true if the course title indicates a refresher/renewal (\"Aggiornamento\"), otherwise false. - `title_it`: Exact Italian course title from the page. - `title_en`: Clear English translation of the course title. - `duration_hours`: Numeric total hours (e.g., 1006, 16, 8) if explicitly stated, otherwise null. - `price_eur`: Numeric price in Euros (e.g., 2300, 0 if explicitly \"GRATUITO\" / free funded) if explicitly stated, otherwise null. Put funding details (e.g., \"Programma GOL - Gratuito\", \"Fondi Interprofessionali\", \"In promozione\") in `price_note`. - `delivery_mode`: e.g., \"In aula\", \"Online / E-learning\", \"Blended\" if stated, otherwise null. - `has_elearning`: true if online/FAD/e-learning courses are mentioned anywhere in the text, otherwise false. - `course_url`: The specific course link URL if visible in the markdown, otherwise the `SOURCE URL` of the page where that course was listed. NEVER invent URLs. - Do NOT hallucinate courses, prices, or durations not present in the provided text.  # Allowed Standard Program Codes (master_code) ## Mandatory & General Legal Training - SAF_GEN: Formazione Generale Lavoratori D.Lgs. 81/08 (4h) - SAF_SPEC_LOW: Formazione Specifica Lavoratori Rischio Basso (4h) - SAF_SPEC_MED: Formazione Specifica Lavoratori Rischio Medio (8h) - SAF_SPEC_HIGH: Formazione Specifica Lavoratori Rischio Alto (12h) - SAF_FULL_LOW: Corso Sicurezza Lavoratori Rischio Basso Gen+Spec (8h) - SAF_FULL_MED: Corso Sicurezza Lavoratori Rischio Medio Gen+Spec (12h) - SAF_FULL_HIGH: Corso Sicurezza Lavoratori Rischio Alto Gen+Spec (16h) - SAF_PREPOSTO: Formazione Preposto per la Sicurezza - SAF_FIRE: Addetto Antincendio Livello 1/2/3 (or Rischio Basso/Medio/Alto) - SAF_FIRSTAID: Addetto Primo Soccorso Gruppo A / B-C - SAF_EQUIP: Abilitazione Attrezzature di Lavoro Accordo 22/02/2012 (forklift/carrelli, crane/gru, MEWP/piattaforme aeree, earthmoving/movimento terra, etc.) - FOOD_HACCP: Formazione Alimentaristi / HACCP - APP_BASE: Formazione Base e Trasversale Apprendistato - PRIV_GDPR: Formazione Privacy e GDPR  ## Sector-Specific Vocational Skills (INAPP SEP) - SEP_01: Agricoltura, silvicoltura e pesca (e.g., Manutentore del verde) - SEP_02: Produzioni alimentari (e.g., Macelleria, Pasticcere, Pizzaiolo) - SEP_03: Legno e arredo - SEP_04: Carta e cartotecnica - SEP_05: Tessile, abbigliamento, calzaturiero e sistema moda (e.g., Confezione) - SEP_06: Chimica - SEP_07: Estrazione gas, petrolio, carbone, minerali e lavorazione pietre - SEP_08: Vetro, ceramica e materiali da costruzione - SEP_09: Edilizia (e.g., Cantiere edile) - SEP_10: Meccanica, produzione e manutenzione di macchine, impiantistica (e.g., Operatore elettrico) - SEP_11: Trasporti e logistica (e.g., Magazziniere) - SEP_12: Servizi di distribuzione commerciale (e.g., Addetto alle vendite) - SEP_13: Servizi finanziari e assicurativi - SEP_14: Servizi digitali (e.g., Sicurezza informatica, Gestione digitale dati) - SEP_15: Servizi di telecomunicazione e poste - SEP_16: Servizi di public utilities (e.g., Sostenibilità ambientale) - SEP_17: Stampa ed editoria - SEP_18: Servizi di educazione, formazione e lavoro - SEP_19: Servizi socio-sanitari (e.g., OSS, ASACOM, ASO, Assistente familiare) - SEP_20: Servizi alla persona (e.g., Estetica, Benessere, Acconciatori) - SEP_21: Servizi di attività ricreative e sportive (e.g., Attività motorie) - SEP_22: Servizi culturali e di spettacolo (e.g., Beni culturali, LIS) - SEP_23: Servizi turistici (e.g., Accompagnatore turistico, Barista, Cameriere, Aiuto cuoco) - SEP_24: Area comune (e.g., Amministrativo segretariale, Stipendi e paghe, Lingue, Qualità) - SEP_QE.01: DigComp 2.1 (e.g., ICDL, Informatica di cittadinanza / competenze digitali) - OTHER: Any training program that does not fit above (e.g., RSPP, RLS, Dirigenti, Operatore funebre)  # Output Format Return ONLY a raw valid JSON object without markdown code blocks (no ```json) or extra text: {\"inapp_id\": \"string\", \"official_website\": \"string or null\", \"has_elearning\": boolean, \"courses\": [{\"master_code\": \"string\", \"is_renewal\": boolean, \"title_it\": \"string\", \"title_en\": \"string\", \"duration_hours\": number or null, \"price_eur\": number or null, \"price_note\": \"string or null\", \"delivery_mode\": \"string or null\", \"course_url\": \"string\"}]}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1920,
+        64
+      ],
+      "id": "ff4098bf-1898-42bd-9182-315367b5fe3a",
+      "name": "Basic LLM Chain",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        288
+      ],
+      "id": "31d3c142-ae7a-4ece-956c-d31eb5dcbd8d",
+      "name": "OpenRouter Chat Model1",
+      "credentials": {
+        "openRouterApi": {
+          "id": "b6yjf2G8B0vQhSiE",
+          "name": "Workshop OpenRouter"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const outputRows = [];\n\nfor (const item of items) {\n  let data = {};\n  try {\n    const raw = (item.json.text || item.json.response || '').replace(/```json|```/g, '').trim();\n    data = JSON.parse(raw);\n  } catch (e) {\n    continue;\n  }\n\n  const courses = Array.isArray(data.courses) ? data.courses : [];\n  for (const c of courses) {\n    outputRows.push({\n      json: {\n        inapp_id: data.inapp_id,\n        organization_name: data.organization_name || null,\n        official_website: data.official_website,\n        has_elearning: Boolean(data.has_elearning),\n        master_code: c.master_code || 'OTHER',\n        is_renewal: Boolean(c.is_renewal),\n        title_it: c.title_it || '',\n        title_en: c.title_en || '',\n        duration_hours: c.duration_hours ?? null,\n        price_eur: c.price_eur ?? null,\n        price_note: c.price_note || null,\n        delivery_mode: c.delivery_mode || null,\n        course_url: c.course_url || data.official_website\n      }\n    });\n  }\n}\n\nreturn outputRows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        -32
+      ],
+      "id": "a5fc32b4-796a-425a-89d6-3deaabfcbcd3",
+      "name": "Flatten data"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "courses_status",
+              "condition": "isEmpty"
+            }
+          ]
+        },
+        "limit": 100
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        736
+      ],
+      "id": "0a9e5650-63e1-444c-b641-38068bfb3390",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        448,
+        736
+      ],
+      "id": "d133db3e-c20c-4a8f-8507-e80d36fb0bf6",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "detail_url",
+              "keyValue": "={{ $('Get row(s)').item.json.detail_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "is_corporate_eligible": false,
+            "courses_status": "ERROR_AI",
+            "lat": 0,
+            "lng": 0
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "accreditations",
+              "displayName": "accreditations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_corporate_eligible",
+              "displayName": "is_corporate_eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "extracted_domain",
+              "displayName": "extracted_domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "guessed_website",
+              "displayName": "guessed_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "courses_status",
+              "displayName": "courses_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1024,
+        448
+      ],
+      "id": "65fceaa2-1310-40bd-8711-d8234b8ed2cb",
+      "name": "ERROR_AI"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "2VxNonEPm5qRIomM",
+          "mode": "list",
+          "cachedResultName": "courses",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/2VxNonEPm5qRIomM"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "inapp_id",
+              "keyValue": "={{ $json.inapp_id }}"
+            },
+            {
+              "keyName": "title_it",
+              "keyValue": "={{ $json.title_it }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "has_elearning": "={{ $json.has_elearning }}",
+            "is_renewal": "={{ $json.is_renewal }}",
+            "price_eur": "={{ $json.price_eur }}",
+            "inapp_id": "={{ $json.inapp_id }}",
+            "title_it": "={{ $json.title_it }}",
+            "title_en": "={{ $json.title_en }}",
+            "duration_hours": "={{ $json.duration_hours }}",
+            "price_note": "={{ $json.price_note }}",
+            "delivery_mode": "={{ $json.delivery_mode }}",
+            "master_code": "={{ $json.master_code }}",
+            "organization_name": "={{ $json.official_website }}",
+            "course_url": "={{ $json.course_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "organization_name",
+              "displayName": "organization_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "has_elearning",
+              "displayName": "has_elearning",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "master_code",
+              "displayName": "master_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_renewal",
+              "displayName": "is_renewal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title_it",
+              "displayName": "title_it",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title_en",
+              "displayName": "title_en",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "duration_hours",
+              "displayName": "duration_hours",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price_eur",
+              "displayName": "price_eur",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price_note",
+              "displayName": "price_note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "delivery_mode",
+              "displayName": "delivery_mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "course_url",
+              "displayName": "course_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2496,
+        -32
+      ],
+      "id": "adc4c577-0a3d-4eaa-b747-ff8613926b18",
+      "name": "Upsert courses"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "inapp_id",
+              "keyValue": "={{ $('Filter 404 pages').all()[$itemIndex].json.inapp_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "is_corporate_eligible": false,
+            "lat": 0,
+            "lng": 0,
+            "courses_status": "DONE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "accreditations",
+              "displayName": "accreditations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_corporate_eligible",
+              "displayName": "is_corporate_eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "extracted_domain",
+              "displayName": "extracted_domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "guessed_website",
+              "displayName": "guessed_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "courses_status",
+              "displayName": "courses_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2496,
+        160
+      ],
+      "id": "98e64d3d-fc58-43d1-b45a-16a9e0fbe9c2",
+      "name": "DONE",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "detail_url",
+              "keyValue": "={{ $json.detail_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "is_corporate_eligible": false,
+            "courses_status": "ERROR_NO_WEBSITE",
+            "lat": 0,
+            "lng": 0
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "accreditations",
+              "displayName": "accreditations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_corporate_eligible",
+              "displayName": "is_corporate_eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "extracted_domain",
+              "displayName": "extracted_domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "guessed_website",
+              "displayName": "guessed_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "courses_status",
+              "displayName": "courses_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1472,
+        352
+      ],
+      "id": "f396b2da-37eb-43fa-bc4c-b57b22c2b5e6",
+      "name": "ERROR_NO_WEBSITE"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "detail_url",
+              "keyValue": "={{ $json.detail_url }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "is_corporate_eligible": false,
+            "lat": 0,
+            "lng": 0,
+            "courses_status": "ERROR_SCRAPE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "detail_url",
+              "displayName": "detail_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region_id",
+              "displayName": "region_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "region",
+              "displayName": "region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "province",
+              "displayName": "province",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lng",
+              "displayName": "lng",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "inapp_id",
+              "displayName": "inapp_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "accreditations",
+              "displayName": "accreditations",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "is_corporate_eligible",
+              "displayName": "is_corporate_eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "extracted_domain",
+              "displayName": "extracted_domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "guessed_website",
+              "displayName": "guessed_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "courses_status",
+              "displayName": "courses_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1696,
+        256
+      ],
+      "id": "bcb0ec33-36a7-48c0-a347-2c529c4f144a",
+      "name": "ERROR_SCRAPE1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2720,
+        400
+      ],
+      "id": "ef92a43f-f401-4026-8dd6-da2c6adfb2e4",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ERROR_AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search the web in SerpKite1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Filter empty candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter empty candidate": {
+      "main": [
+        [
+          {
+            "node": "Extract pages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ERROR_NO_WEBSITE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract pages": {
+      "main": [
+        [
+          {
+            "node": "Filter 404 pages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "ERROR_SCRAPE1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter 404 pages": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "OpenRouter Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Flatten data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "DONE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten data": {
+      "main": [
+        [
+          {
+            "node": "Upsert courses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert courses": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "DONE": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERROR_NO_WEBSITE": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERROR_AI": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERROR_SCRAPE1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "6e282109-c6a9-41f8-8310-31922c5068a4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "beb2543e7fd875f4d52696b4988782821e9a334e181d176d53833d0ba5157d7f"
+  },
+  "nodeGroups": [],
+  "id": "13GxLgVyXbnWvoEf",
+  "tags": [
+    {
+      "updatedAt": "2026-11-26T16:02:05.639Z",
+      "createdAt": "2026-11-26T16:02:05.639Z",
+      "id": "ocOyikeiL8IH3SYV",
+      "name": "SICURA"
+    }
+  ]
+}

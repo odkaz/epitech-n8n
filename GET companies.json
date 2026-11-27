@@ -1,0 +1,126 @@
+{
+  "name": "GET companies",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "companies",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "affc70c3-2f23-4791-9a8f-02550fef853a",
+      "name": "Webhook",
+      "webhookId": "2537ef3b-5b86-4f72-8838-0f10e2e09de6"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "KihFM2qOafeNOKgr",
+          "mode": "list",
+          "cachedResultName": "company",
+          "cachedResultUrl": "/projects/E6A9ZYJ9CJX1v1bC/datatables/KihFM2qOafeNOKgr"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "fe6a936f-3cf6-4f5f-9fd9-034761cbe0ab",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $('Webhook').first().json.query || {};\n\nconst page = Math.max(1, parseInt(query.page, 10) || 1);\nconst limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 20));\n\nlet rows = items.map(item => item.json);\n\n// 1. キーワード検索 (?q=...)\nif (query.q) {\n  const keyword = String(query.q).toLowerCase();\n  rows = rows.filter(r =>\n    (r.name && r.name.toLowerCase().includes(keyword)) ||\n    (r.address && r.address.toLowerCase().includes(keyword))\n  );\n}\n\n// 2. 州・県での絞り込み (?region=... / ?province=...)\nif (query.region) {\n  const reg = String(query.region).toLowerCase();\n  rows = rows.filter(r => r.region && r.region.toLowerCase() === reg);\n}\nif (query.province) {\n  const prov = String(query.province).toLowerCase();\n  rows = rows.filter(r => r.province && r.province.toLowerCase() === prov);\n}\n\n// 3. 企業研修対象フィルタ (?is_corporate_eligible=true)\nif (query.is_corporate_eligible !== undefined) {\n  const flag = String(query.is_corporate_eligible) === 'true';\n  rows = rows.filter(r => Boolean(r.is_corporate_eligible) === flag);\n}\n\nconst total = rows.length;\nconst totalPages = Math.ceil(total / limit);\nconst startIndex = (page - 1) * limit;\nconst paginatedData = rows.slice(startIndex, startIndex + limit);\n\nreturn [\n  {\n    json: {\n      data: paginatedData,\n      pagination: {\n        page,\n        limit,\n        total,\n        total_pages: totalPages,\n        has_next: page < totalPages,\n        has_prev: page > 1\n      }\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b44c0fb4-cd26-4310-898c-0334e7cbbc29",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "a10b092f-4ea0-49e7-9f6d-4eb9cbb7be11",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "3fd9ed23-c3ed-4518-8d5c-273d6dfb3528",
+  "meta": {
+    "instanceId": "beb2543e7fd875f4d52696b4988782821e9a334e181d176d53833d0ba5157d7f"
+  },
+  "nodeGroups": [],
+  "id": "5GujMDwuUtQwAkr2",
+  "tags": [
+    {
+      "updatedAt": "2026-11-26T16:02:05.639Z",
+      "createdAt": "2026-11-26T16:02:05.639Z",
+      "id": "ocOyikeiL8IH3SYV",
+      "name": "SICURA"
+    }
+  ]
+}
